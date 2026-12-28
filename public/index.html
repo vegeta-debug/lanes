@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Lanes: fitness challenges</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f3f6fb;--card:#fff;--ink:#0e1b3d;--mute:#5b6784;--track:#2450c8;--finish:#ffd23f;--line:#d5ddee}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0b132b;--card:#141f42;--ink:#eef2ff;--mute:#9daad0;--line:#2b3a6b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Barlow,system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom))}
+h1,h2,h3{font-family:'Barlow Condensed',Impact,sans-serif;line-height:1.05;margin:.8em 0 .4em}
+h1{font-size:2.4rem}
+a{color:inherit}
+nav{display:flex;justify-content:space-between}
+input,select,button{font:inherit;width:100%;min-height:48px;padding:10px 12px;margin:4px 0;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{background:var(--track);border:0;color:#fff;font-weight:600;cursor:pointer}
+button.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+:focus-visible{outline:3px solid var(--finish)}
+label{display:block;font-size:.9rem;color:var(--mute);margin-top:8px}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+.item{display:block;background:var(--card);border-left:6px solid var(--track);padding:12px;margin:8px 0;text-decoration:none}
+.mute{color:var(--mute);font-size:.9rem}
+.lanes{background:var(--track);color:#fff;border-radius:12px;overflow:hidden}
+.lane{padding:10px 12px;border-bottom:2px solid #fff8}
+.lane b{display:flex;justify-content:space-between;gap:8px}
+.bar{position:relative;height:10px;background:#0004;margin-top:6px}
+.bar i{display:block;height:100%;background:var(--finish)}
+.bar u{position:absolute;top:-3px;width:2px;height:16px;background:#fff}
+.err{color:#e5484d}
+</style>
+</head>
+<body>
+<main id="app">Loading…</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const app = document.getElementById('app');
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const num = n => (+n).toLocaleString('en', {maximumFractionDigits: 2});
+const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const today = () => iso(new Date());
+const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+const target = (c, day) => +c.start_value + +c.step * days(c.start_date, day);
+let db, me = null;
+try { me = JSON.parse(localStorage.getItem('me')); } catch {}
+const saveMe = u => { me = u; try { u ? localStorage.setItem('me', JSON.stringify(u)) : localStorage.removeItem('me'); } catch {} };
+
+async function q(query) {
+  const {data, error} = await query;
+  if (error) throw error;
+  return data;
+}
+// Supabase returns at most 1000 rows per request, so page through them.
+async function allEntries(id) {
+  let out = [], page;
+  do {
+    page = await q(db.from('entries').select('*').eq('challenge_id', id)
+      .order('created_at').order('id').range(out.length, out.length + 999));
+    out = out.concat(page);
+  } while (page.length === 1000);
+  return out;
+}
+function on(id, fn) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el[el.tagName === 'FORM' ? 'onsubmit' : 'onclick'] = async e => {
+    e.preventDefault();
+    const btn = e.submitter || el;
+    btn.disabled = true;
+    try { await fn(Object.fromEntries(new FormData(el.tagName === 'FORM' ? el : undefined))); }
+    catch (err) { alert(err.message); }
+    btn.disabled = false;
+  };
+}
+
+async function loginView() {
+  const users = await q(db.from('users').select('*').order('username'));
+  app.innerHTML = `<h1>Who’s training?</h1>
+  <p class="mute">Test mode: no passwords. Pick your name or add a new one.</p>
+  ${users.map(u => `<button class="alt" data-id="${u.id}">${esc(u.username)}</button>`).join('')}
+  <form id="join"><label for="n">New username</label><input id="n" name="username" minlength="2" maxlength="20" required><button>Create account</button></form>`;
+  app.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { saveMe(users.find(u => u.id === b.dataset.id)); route(); });
+  on('join', async f => {
+    saveMe(await q(db.from('users').insert({username: f.username.trim()}).select().single()));
+    route();
+  });
+}
+
+async function homeView() {
+  const rows = await q(db.from('members').select('challenges(*)').eq('user_id', me.id));
+  app.innerHTML = `<nav><span>Hi, ${esc(me.username)}</span><a href="#" id="out">Switch user</a></nav>
+  <h1>Your challenges</h1>
+  ${rows.map(({challenges: c}) => `<a class="item" href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.start_date} to ${c.end_date}</span></a>`).join('')
+    || '<p>No challenges yet. Create one below, or open a friend’s invite link.</p>'}
+  <h2>New challenge</h2>
+  <div class="row"><button class="alt" id="t1">Run 1000 km</button><button class="alt" id="t2">Pushup ladder</button></div>
+  <form id="new">
+    <label>Name<input name="title" required maxlength="60"></label>
+    <label>Kind<select name="type"><option value="total">Reach a total</option><option value="daily">Daily target that grows</option></select></label>
+    <label>Unit<input name="unit" value="km" required></label>
+    <div id="total"><label>Total goal<input name="goal" type="number" min="1" step="any" value="1000"></label></div>
+    <div id="daily" class="row" hidden><label>First day<input name="start_value" type="number" min="1" value="10"></label><label>Add per day<input name="step" type="number" min="0" value="1"></label></div>
+    <div class="row"><label>Starts<input name="start_date" type="date" value="2027-01-01" required></label><label>Ends<input name="end_date" type="date" value="2027-12-31" required></label></div>
+    <button>Create challenge</button>
+  </form>`;
+  const form = document.getElementById('new'), el = form.elements;
+  const toggle = () => ['total','daily'].forEach(t => document.getElementById(t).hidden = el.type.value !== t);
+  el.type.onchange = toggle;
+  const preset = (title, type, unit) => () => { el.title.value = title; el.type.value = type; el.unit.value = unit; toggle(); };
+  document.getElementById('t1').onclick = preset('Run 1000 km in 2027', 'total', 'km');
+  document.getElementById('t2').onclick = preset('Pushup ladder 2027', 'daily', 'pushups');
+  document.getElementById('out').onclick = e => { e.preventDefault(); saveMe(null); route(); };
+  on('new', async () => {
+    const f = Object.fromEntries(new FormData(form));
+    const daily = f.type === 'daily';
+    const c = await q(db.from('challenges').insert({...f, created_by: me.id,
+      goal: daily ? null : f.goal, start_value: daily ? f.start_value : null, step: daily ? f.step : null}).select().single());
+    await q(db.from('members').insert({challenge_id: c.id, user_id: me.id}));
+    location.hash = 'c/' + c.id;
+  });
+}
+
+async function challengeView(id) {
+  const [c, members, entries] = await Promise.all([
+    q(db.from('challenges').select('*').eq('id', id).single()),
+    q(db.from('members').select('users(*)').eq('challenge_id', id)),
+    allEntries(id)]);
+  const joined = members.some(m => m.users.id === me.id);
+  const daily = c.type === 'daily';
+  const now = today(), last = now < c.end_date ? now : c.end_date;
+  const started = now >= c.start_date;
+  const length = days(c.start_date, c.end_date) + 1;
+  const elapsed = started ? days(c.start_date, last) + 1 : 0;
+  const expected = daily ? 0 : c.goal * elapsed / length;
+
+  const board = members.map(({users: u}) => {
+    const mine = entries.filter(e => e.user_id === u.id);
+    const total = mine.reduce((s, e) => s + +e.amount, 0);
+    if (!daily) {
+      const diff = total - expected;
+      return {u, score: total, pct: total / c.goal, label: `${num(total)} ${esc(c.unit)}`,
+        note: started ? `${num(Math.abs(diff))} ${diff >= 0 ? 'ahead of' : 'behind'} pace` : ''};
+    }
+    const perDay = {};
+    mine.forEach(e => perDay[e.day] = (perDay[e.day] || 0) + +e.amount);
+    const done = Object.keys(perDay).filter(d => perDay[d] >= target(c, d));
+    // Streak counts back from today; an unfinished today does not break it.
+    let streak = 0;
+    for (let i = elapsed - 1; i >= 0; i--) {
+      const d = new Date(Date.parse(c.start_date) + i * 864e5).toISOString().slice(0, 10);
+      if (done.includes(d)) streak++;
+      else if (d !== now) break;
+    }
+    return {u, score: done.length, pct: done.length / length, label: `${done.length} of ${length} days`,
+      note: `Streak ${streak}, ${num(total)} ${esc(c.unit)} in total`};
+  }).sort((a, b) => b.score - a.score);
+
+  const myEntries = entries.filter(e => e.user_id === me.id).sort((a, b) => b.day.localeCompare(a.day)).slice(0, 7);
+  const todayDone = myEntries.filter(e => e.day === last).reduce((s, e) => s + +e.amount, 0);
+
+  app.innerHTML = `<nav><a href="#">All challenges</a><span>${esc(me.username)}</span></nav>
+  <h1>${esc(c.title)}</h1>
+  <p class="mute">${c.start_date} to ${c.end_date}. ${daily ? `Starts at ${num(c.start_value)}, adds ${num(c.step)} a day.` : `Goal: ${num(c.goal)} ${esc(c.unit)}. The white mark shows today’s pace.`}</p>
+  ${daily && started && now <= c.end_date ? `<h2>Today: ${num(todayDone)} of ${num(target(c, now))} ${esc(c.unit)}</h2>` : ''}
+  ${!joined ? '<button id="join">Join challenge</button>'
+    : !started ? `<p>Logging opens on ${c.start_date}.</p>`
+    : `<form id="log"><div class="row">
+        <input name="amount" type="number" inputmode="decimal" min="0.01" step="any" required placeholder="${esc(c.unit)}" aria-label="Amount">
+        <input name="day" type="date" min="${c.start_date}" max="${last}" value="${last}" required aria-label="Date"></div>
+        <button>Log it</button></form>`}
+  <h2>Standings</h2>
+  <div class="lanes">${board.map(r => `<div class="lane"><b><span>${esc(r.u.username)}</span><span>${r.label}</span></b>
+    <div class="bar"><i style="width:${Math.min(100, r.pct * 100)}%"></i>${!daily && started ? `<u style="left:${elapsed / length * 100}%"></u>` : ''}</div>
+    <small>${r.note}</small></div>`).join('')}</div>
+  <button class="alt" id="invite">Copy invite link</button>
+  ${myEntries.length ? `<h2>Your recent entries</h2>${myEntries.map(e => `<div class="row"><span>${e.day}: ${num(e.amount)} ${esc(c.unit)}</span><button class="alt" data-del="${e.id}">Delete</button></div>`).join('')}` : ''}`;
+
+  on('join', async () => { await q(db.from('members').insert({challenge_id: id, user_id: me.id})); await route(); });
+  on('log', async f => { await q(db.from('entries').insert({...f, challenge_id: id, user_id: me.id})); await route(); });
+  on('invite', async () => {
+    try { navigator.share ? await navigator.share({title: c.title, url: location.href})
+      : (await navigator.clipboard.writeText(location.href), alert('Link copied')); }
+    catch (e) { if (e.name !== 'AbortError') prompt('Copy this link', location.href); }
+  });
+  app.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('Delete this entry?')) return;
+    try { await q(db.from('entries').delete().eq('id', b.dataset.del)); await route(); }
+    catch (e) { alert(e.message); }
+  });
+}
+
+async function route() {
+  try {
+    if (!me) return await loginView();
+    const id = location.hash.match(/^#c\/(.+)/)?.[1];
+    await (id ? challengeView(id) : homeView());
+  } catch (err) {
+    app.innerHTML = `<p class="err">Couldn’t load: ${esc(err.message)}</p><p><a href="#" onclick="localStorage.removeItem('me');location.reload()">Start over</a></p>`;
+  }
+}
+if (!window.CONFIG.url || !window.CONFIG.key) {
+  app.textContent = 'Add your Supabase URL and anon key to config.js, then reload.';
+} else {
+  db = supabase.createClient(window.CONFIG.url, window.CONFIG.key);
+  addEventListener('hashchange', route);
+  route();
+}
+</script>
+</body>
+</html>

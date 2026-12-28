@@ -17,8 +17,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Write Supabase config
         env:
-          URL: ${{ vars.SUPABASE_URL }}
-          KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          URL: ${{ secrets.SUPABASE_URL }}
+          KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           test -n "$URL" && test -n "$KEY"
           printf 'window.CONFIG={url:"%s",key:"%s"};\n' "$URL" "$KEY" > public/config.js

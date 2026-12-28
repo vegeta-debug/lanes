@@ -139,10 +139,10 @@ async function loginView() {
 async function homeView() {
   const rows = await q(db.from('members').select('challenges(*)').eq('user_id', me.id));
   app.innerHTML = `<nav><span>Hi, ${esc(me.username)}</span><a href="#" id="out">Switch user</a></nav>
-  <h1>Your challenges</h1>
+  <h1>Your active challenges</h1>
   ${rows.map(({challenges: c}) => `<a class="item" href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.start_date} to ${c.end_date}</span></a>`).join('')
     || '<p>No challenges yet. Create one below, or open a friend’s invite link.</p>'}
-  <h2>New challenge</h2>
+  <h2>Create new challenge</h2>
   <div class="row"><button class="alt" id="t1">Run 1000 km</button><button class="alt" id="t2">Pushup ladder</button></div>
   <form id="new">
     <label>Name<input name="title" required maxlength="60"></label>
@@ -246,7 +246,7 @@ async function challengeView(id) {
         <input name="amount" type="number" inputmode="decimal" min="0.01" step="any" required placeholder="${esc(c.unit)}" aria-label="Amount">
         <input name="day" type="date" min="${c.start_date}" max="${last}" value="${last}" required aria-label="Date"></div>
         <button>Log it</button></form>
-        ${/^(km|mi|miles?)$/i.test(c.unit) ? `<label>Or read a Strava screenshot<input id="shot" type="file" accept="image/*"></label><p class="mute" id="scan" role="status"></p>` : ''}`}
+        ${/^(km|mi|miles?)$/i.test(c.unit) ? `<label>Or take a screenshot from Strava and upload here<input id="shot" type="file" accept="image/*"></label><p class="mute" id="scan" role="status"></p>` : ''}`}
   <h2>Standings</h2>
   <div class="lanes">${board.map(r => `<div class="lane ${r.u.id === me.id ? 'you' : ''}"><b><span>${started && r.score ? ['🥇','🥈','🥉'][r.rank - 1] || r.rank : r.rank} ${esc(r.u.username)}${topWeek && r.week === topWeek ? ' 🔥' : ''}</span><span>${r.label}</span></b>
     <div class="bar"><i style="width:${Math.min(100, r.pct * 100)}%"></i>${!daily && started ? `<u style="left:${elapsed / length * 100}%"></u>` : ''}</div>

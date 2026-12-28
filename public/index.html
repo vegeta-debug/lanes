@@ -54,6 +54,14 @@ const target = (c, day) => +c.start_value + +c.step * days(c.start_date, day);
 let db, me = null;
 try { me = JSON.parse(localStorage.getItem('me')); } catch {}
 const saveMe = u => { me = u; try { u ? localStorage.setItem('me', JSON.stringify(u)) : localStorage.removeItem('me'); } catch {} };
+// Approximate city from the IP address (no permission prompt). Only the city name is stored.
+async function getCity() {
+  try {
+    const r = await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en', {signal: AbortSignal.timeout(5000)});
+    const g = await r.json();
+    return (g.city || g.locality || '').slice(0, 80) || null;
+  } catch { return null; }
+}
 
 async function q(query) {
   const {data, error} = await query;
@@ -126,23 +134,23 @@ const loadOcr = () => ocrLoading ||= new Promise((ok, fail) => {
 async function loginView() {
   const users = await q(db.from('users').select('*').order('username'));
   app.innerHTML = `<h1>Who’s training?</h1>
-  <p class="mute">Test mode: no passwords. Pick your name or add a new one.</p>
+  <p class="mute">Pick your name or add a new one. This phone will remember you.</p>
   ${users.map(u => `<button class="alt" data-id="${u.id}">${esc(u.username)}</button>`).join('')}
-  <form id="join"><label for="n">New username</label><input id="n" name="username" minlength="2" maxlength="20" required><button>Create account</button></form>`;
+  <form id="join"><label for="n">New name</label><input id="n" name="username" minlength="2" maxlength="20" required><button>Join</button></form>`;
   app.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { saveMe(users.find(u => u.id === b.dataset.id)); route(); });
   on('join', async f => {
     saveMe(await q(db.from('users').insert({username: f.username.trim()}).select().single()));
-    route();
+    await route();
   });
 }
 
 async function homeView() {
   const rows = await q(db.from('members').select('challenges(*)').eq('user_id', me.id));
-  app.innerHTML = `<nav><span>Hi, ${esc(me.username)}</span><a href="#" id="out">Switch user</a></nav>
+  app.innerHTML = `<nav><span>Hi, ${esc(me.username)}</span></nav>
   <h1>Your active challenges</h1>
   ${rows.map(({challenges: c}) => `<a class="item" href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.start_date} to ${c.end_date}</span></a>`).join('')
     || '<p>No challenges yet. Create one below, or open a friend’s invite link.</p>'}
-  <h2>Create new challenge</h2>
+  <h2>New challenge</h2>
   <div class="row"><button class="alt" id="t1">Run 1000 km</button><button class="alt" id="t2">Pushup ladder</button></div>
   <form id="new">
     <label>Name<input name="title" required maxlength="60"></label>
@@ -151,7 +159,7 @@ async function homeView() {
     <div id="total"><label>Total goal<input name="goal" type="number" min="1" step="any" value="1000"></label></div>
     <div id="daily" class="row" hidden><label>First day<input name="start_value" type="number" min="1" value="10"></label><label>Add per day<input name="step" type="number" min="0" value="1"></label></div>
     <div class="row"><label>Starts<input name="start_date" type="date" value="2027-01-01" required></label><label>Ends<input name="end_date" type="date" value="2027-12-31" required></label></div>
-    <button>Create challenge</button>
+    <button>Create new challenge</button>
   </form>`;
   const form = document.getElementById('new'), el = form.elements;
   const toggle = () => ['total','daily'].forEach(t => document.getElementById(t).hidden = el.type.value !== t);
@@ -159,7 +167,6 @@ async function homeView() {
   const preset = (title, type, unit) => () => { el.title.value = title; el.type.value = type; el.unit.value = unit; toggle(); };
   document.getElementById('t1').onclick = preset('Run 1000 km in 2027', 'total', 'km');
   document.getElementById('t2').onclick = preset('Pushup ladder 2027', 'daily', 'pushups');
-  document.getElementById('out').onclick = e => { e.preventDefault(); saveMe(null); route(); };
   on('new', async () => {
     const f = Object.fromEntries(new FormData(form));
     const daily = f.type === 'daily';
@@ -247,20 +254,21 @@ async function challengeView(id) {
         <input name="day" type="date" min="${c.start_date}" max="${last}" value="${last}" required aria-label="Date"></div>
         <button>Log it</button></form>
         ${/^(km|mi|miles?)$/i.test(c.unit) ? `<label>Or take a screenshot from Strava and upload here<input id="shot" type="file" accept="image/*"></label><p class="mute" id="scan" role="status"></p>` : ''}`}
-  <h2>Standings</h2>
+  <h2>Leaderboard</h2>
   <div class="lanes">${board.map(r => `<div class="lane ${r.u.id === me.id ? 'you' : ''}"><b><span>${started && r.score ? ['🥇','🥈','🥉'][r.rank - 1] || r.rank : r.rank} ${esc(r.u.username)}${topWeek && r.week === topWeek ? ' 🔥' : ''}</span><span>${r.label}</span></b>
     <div class="bar"><i style="width:${Math.min(100, r.pct * 100)}%"></i>${!daily && started ? `<u style="left:${elapsed / length * 100}%"></u>` : ''}</div>
     <small>${r.note}. Last 7 days: ${num(r.week)} ${esc(c.unit)}</small></div>`).join('')}</div>
   ${topWeek ? '<p class="mute">🔥 marks the most logged in the last 7 days.</p>' : ''}
   <button class="alt" id="invite">Copy invite link</button>
-  ${feed.length ? `<h2>Latest activity</h2>${feed.map(e => `<p>${esc(name[e.user_id] || 'Someone')} logged <b>${num(e.amount)} ${esc(c.unit)}</b> <span class="mute">${e.day}</span></p>`).join('')}` : ''}
+  ${feed.length ? `<h2>Latest activity</h2>${feed.map(e => `<p>${esc(name[e.user_id] || 'Someone')} logged <b>${num(e.amount)} ${esc(c.unit)}</b> <span class="mute">${e.day}${e.place ? ` in ${esc(e.place)}` : ''}</span></p>`).join('')}` : ''}
   ${myEntries.length ? `<h2>Your recent entries</h2>${myEntries.map(e => `<div class="row"><span>${e.day}: ${num(e.amount)} ${esc(c.unit)}</span><button class="alt" data-del="${e.id}">Delete</button></div>`).join('')}` : ''}`;
 
   on('join', async () => { await q(db.from('members').insert({challenge_id: id, user_id: me.id})); await route(); });
   on('log', async f => {
     if (entries.some(e => e.user_id === me.id && e.day === f.day && +e.amount === +f.amount)
       && !confirm('You already logged this amount on that day. Log it again?')) return;
-    await q(db.from('entries').insert({...f, challenge_id: id, user_id: me.id}));
+    const place = await getCity();
+    await q(db.from('entries').insert({...f, place, challenge_id: id, user_id: me.id}));
     celebrate(`Logged ${num(f.amount)} ${c.unit}. Nice work!`);
     await route();
   });
@@ -285,7 +293,7 @@ async function challengeView(id) {
       const inRange = run.date && run.date >= c.start_date && run.date <= last;
       if (inRange) form.day.value = run.date;
       msg.textContent = `Found ${form.amount.value} ${c.unit}${inRange ? ' on ' + run.date : run.date ? `, but ${run.date} is outside this challenge. Check the date` : ', no date. Check the date'}. Then tap Log it.`;
-    } catch (e) { msg.textContent = 'Couldn’t read that image. Type the distance in above.'; }
+    } catch (e) { msg.textContent = 'Couldn’t read that image. Type the distance above.'; }
   };
   on('invite', async () => {
     try { navigator.share ? await navigator.share({title: c.title, url: location.href})
@@ -301,6 +309,8 @@ async function challengeView(id) {
 
 async function route() {
   try {
+    // Forget a remembered name that has since been deleted from the database.
+    if (me && !await q(db.from('users').select('id').eq('id', me.id).maybeSingle())) saveMe(null);
     if (!me) return await loginView();
     const id = location.hash.match(/^#c\/(.+)/)?.[1];
     await (id ? challengeView(id) : homeView());

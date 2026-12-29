@@ -174,7 +174,7 @@ async function homeView() {
   ${rows.map(({challenges: c}) => `<a class="item" href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.start_date} to ${c.end_date}</span></a>`).join('')
     || '<p>No challenges yet. Create one below, or open a friend’s invite link.</p>'}
   ${open.length ? `<h2>Open challenges</h2><div class="open">${open.map(c => `<a href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.members.map(m => esc(m.users.username)).join(', ') || 'No one yet'}</span></a>`).join('')}</div>` : ''}
-  <button class="alt" id="push">Turn on notifications</button>
+  <button class="alt" id="push">🔔 Turn on notifications</button>
   <h2>New challenge</h2>
   <div class="row"><button class="alt" id="t1">Run 1000 km</button><button class="alt" id="t2">Pushup ladder</button></div>
   <form id="new">

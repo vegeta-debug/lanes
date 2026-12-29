@@ -23,6 +23,10 @@ label{display:block;font-size:.9rem;color:var(--mute);margin-top:8px}
 .row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
 .item{display:block;background:var(--card);border-left:6px solid var(--track);padding:12px;margin:8px 0;text-decoration:none}
 .mute{color:var(--mute);font-size:.9rem}
+.open{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.open a{background:#e4f2ef;border:1px solid #bcdcd5;border-radius:10px;padding:10px;text-decoration:none;overflow-wrap:anywhere}
+.open h3{margin:0 0 4px;font-size:1.1rem}
+@media (prefers-color-scheme:dark){.open a{background:#112c33;border-color:#24494f}}
 .lanes{background:var(--track);color:#fff;border-radius:12px;overflow:hidden}
 .lane{padding:10px 12px;border-bottom:2px solid #fff8}
 .lane b{display:flex;justify-content:space-between;gap:8px}
@@ -145,11 +149,16 @@ async function loginView() {
 }
 
 async function homeView() {
-  const rows = await q(db.from('members').select('challenges(*)').eq('user_id', me.id));
+  const [rows, current] = await Promise.all([
+    q(db.from('members').select('challenges(*)').eq('user_id', me.id)),
+    q(db.from('challenges').select('*').gte('end_date', today()).order('start_date'))]);
+  const joined = new Set(rows.map(r => r.challenges.id));
+  const open = current.filter(c => !joined.has(c.id));
   app.innerHTML = `<nav><span>Hi, ${esc(me.username)}</span></nav>
   <h1>Your active challenges</h1>
   ${rows.map(({challenges: c}) => `<a class="item" href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.start_date} to ${c.end_date}</span></a>`).join('')
     || '<p>No challenges yet. Create one below, or open a friend’s invite link.</p>'}
+  ${open.length ? `<h2>Open challenges</h2><div class="open">${open.map(c => `<a href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.start_date} to ${c.end_date}</span></a>`).join('')}</div>` : ''}
   <h2>New challenge</h2>
   <div class="row"><button class="alt" id="t1">Run 1000 km</button><button class="alt" id="t2">Pushup ladder</button></div>
   <form id="new">
@@ -293,7 +302,7 @@ async function challengeView(id) {
       const inRange = run.date && run.date >= c.start_date && run.date <= last;
       if (inRange) form.day.value = run.date;
       msg.textContent = `Found ${form.amount.value} ${c.unit}${inRange ? ' on ' + run.date : run.date ? `, but ${run.date} is outside this challenge. Check the date` : ', no date. Check the date'}. Then tap Log it.`;
-    } catch (e) { msg.textContent = 'Couldn’t read that image. Type the distance above.'; }
+    } catch (e) { msg.textContent = 'Couldn’t read that image. Manually enter the details above.'; }
   };
   on('invite', async () => {
     try { navigator.share ? await navigator.share({title: c.title, url: location.href})
@@ -315,7 +324,7 @@ async function route() {
     const id = location.hash.match(/^#c\/(.+)/)?.[1];
     await (id ? challengeView(id) : homeView());
   } catch (err) {
-    app.innerHTML = `<p class="err">Couldn’t load: ${esc(err.message)}</p><p><a href="#" onclick="localStorage.removeItem('me');location.reload()">Start over</a></p>`;
+    app.innerHTML = `<p class="err">This is embarrassing: ${esc(err.message)}</p><p><a href="#" onclick="localStorage.removeItem('me');location.reload()">Start over</a></p>`;
   }
 }
 if (!window.CONFIG.url || !window.CONFIG.key) {

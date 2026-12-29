@@ -151,14 +151,14 @@ async function loginView() {
 async function homeView() {
   const [rows, current] = await Promise.all([
     q(db.from('members').select('challenges(*)').eq('user_id', me.id)),
-    q(db.from('challenges').select('*').gte('end_date', today()).order('start_date'))]);
+    q(db.from('challenges').select('*, members(users(username))').gte('end_date', today()).order('start_date'))]);
   const joined = new Set(rows.map(r => r.challenges.id));
   const open = current.filter(c => !joined.has(c.id));
   app.innerHTML = `<nav><span>Hi, ${esc(me.username)}</span></nav>
   <h1>Your active challenges</h1>
   ${rows.map(({challenges: c}) => `<a class="item" href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.start_date} to ${c.end_date}</span></a>`).join('')
     || '<p>No challenges yet. Create one below, or open a friend’s invite link.</p>'}
-  ${open.length ? `<h2>Open challenges</h2><div class="open">${open.map(c => `<a href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.start_date} to ${c.end_date}</span></a>`).join('')}</div>` : ''}
+  ${open.length ? `<h2>Open challenges</h2><div class="open">${open.map(c => `<a href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.members.map(m => esc(m.users.username)).join(', ') || 'No one yet'}</span></a>`).join('')}</div>` : ''}
   <h2>New challenge</h2>
   <div class="row"><button class="alt" id="t1">Run 1000 km</button><button class="alt" id="t2">Pushup ladder</button></div>
   <form id="new">
@@ -302,7 +302,7 @@ async function challengeView(id) {
       const inRange = run.date && run.date >= c.start_date && run.date <= last;
       if (inRange) form.day.value = run.date;
       msg.textContent = `Found ${form.amount.value} ${c.unit}${inRange ? ' on ' + run.date : run.date ? `, but ${run.date} is outside this challenge. Check the date` : ', no date. Check the date'}. Then tap Log it.`;
-    } catch (e) { msg.textContent = 'Couldn’t read that image. Manually enter the details above.'; }
+    } catch (e) { msg.textContent = 'Couldn’t read that image. Type the distance above.'; }
   };
   on('invite', async () => {
     try { navigator.share ? await navigator.share({title: c.title, url: location.href})

@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
 <title>Lanes: fitness challenges</title>
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
 <style>
@@ -148,6 +150,19 @@ async function loginView() {
   });
 }
 
+async function enablePush() {
+  if (!('PushManager' in window)) throw new Error('On iPhone, first use Share > Add to Home Screen, then open the app from that icon.');
+  if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications are blocked. Allow them in your settings.');
+  const {value} = await q(db.from('app_config').select('value').eq('key', 'vapid_public').single());
+  await navigator.serviceWorker.register('sw.js');
+  const reg = await navigator.serviceWorker.ready;
+  const key = Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  const sub = (await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key})).toJSON();
+  await q(db.rpc('save_push', {p_user: me.id, p_endpoint: sub.endpoint, p_p256dh: sub.keys.p256dh,
+    p_auth: sub.keys.auth, p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone}));
+  alert('Notifications are on.');
+}
+
 async function homeView() {
   const [rows, current] = await Promise.all([
     q(db.from('members').select('challenges(*)').eq('user_id', me.id)),
@@ -159,6 +174,7 @@ async function homeView() {
   ${rows.map(({challenges: c}) => `<a class="item" href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.start_date} to ${c.end_date}</span></a>`).join('')
     || '<p>No challenges yet. Create one below, or open a friend’s invite link.</p>'}
   ${open.length ? `<h2>Open challenges</h2><div class="open">${open.map(c => `<a href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.members.map(m => esc(m.users.username)).join(', ') || 'No one yet'}</span></a>`).join('')}</div>` : ''}
+  <button class="alt" id="push">Turn on notifications</button>
   <h2>New challenge</h2>
   <div class="row"><button class="alt" id="t1">Run 1000 km</button><button class="alt" id="t2">Pushup ladder</button></div>
   <form id="new">
@@ -176,6 +192,7 @@ async function homeView() {
   const preset = (title, type, unit) => () => { el.title.value = title; el.type.value = type; el.unit.value = unit; toggle(); };
   document.getElementById('t1').onclick = preset('Run 1000 km in 2027', 'total', 'km');
   document.getElementById('t2').onclick = preset('Pushup ladder 2027', 'daily', 'pushups');
+  on('push', enablePush);
   on('new', async () => {
     const f = Object.fromEntries(new FormData(form));
     const daily = f.type === 'daily';
@@ -324,7 +341,7 @@ async function route() {
     const id = location.hash.match(/^#c\/(.+)/)?.[1];
     await (id ? challengeView(id) : homeView());
   } catch (err) {
-    app.innerHTML = `<p class="err">This is embarrassing: ${esc(err.message)}</p><p><a href="#" onclick="localStorage.removeItem('me');location.reload()">Start over</a></p>`;
+    app.innerHTML = `<p class="err">Couldn’t load: ${esc(err.message)}</p><p><a href="#" onclick="localStorage.removeItem('me');location.reload()">Start over</a></p>`;
   }
 }
 if (!window.CONFIG.url || !window.CONFIG.key) {

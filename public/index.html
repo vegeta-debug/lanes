@@ -50,6 +50,7 @@ label{display:block;font-size:.9rem;color:var(--mute);margin-top:8px}
 <main id="app">Loading…</main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
+<script src="text.js"></script>
 <script>
 const app = document.getElementById('app');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -58,6 +59,9 @@ const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-$
 const today = () => iso(new Date());
 const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const target = (c, day) => +c.start_value + +c.step * days(c.start_date, day);
+// All wording lives in text.js. t() fills {placeholders}; h() also escapes it for HTML.
+const t = (key, vars = {}) => String(window.TEXT?.[key] ?? key).replace(/\{(\w+)\}/g, (m, k) => vars[k] ?? m);
+const h = (key, vars) => esc(t(key, vars));
 let db, me = null;
 try { me = JSON.parse(localStorage.getItem('me')); } catch {}
 const saveMe = u => { me = u; try { u ? localStorage.setItem('me', JSON.stringify(u)) : localStorage.removeItem('me'); } catch {} };
@@ -140,10 +144,10 @@ const loadOcr = () => ocrLoading ||= new Promise((ok, fail) => {
 
 async function loginView() {
   const users = await q(db.from('users').select('*').order('username'));
-  app.innerHTML = `<h1>Who’s training?</h1>
-  <p class="mute">Pick your name or add a new one. This phone will remember you.</p>
+  app.innerHTML = `<h1>${h('loginTitle')}</h1>
+  <p class="mute">${h('loginHelp')}</p>
   ${users.map(u => `<button class="alt" data-id="${u.id}">${esc(u.username)}</button>`).join('')}
-  <form id="join"><label for="n">New name</label><input id="n" name="username" minlength="2" maxlength="20" required><button>Join</button></form>`;
+  <form id="join"><label for="n">${h('newName')}</label><input id="n" name="username" minlength="2" maxlength="20" required><button>${h('joinApp')}</button></form>`;
   app.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { saveMe(users.find(u => u.id === b.dataset.id)); route(); });
   on('join', async f => {
     saveMe(await q(db.from('users').insert({username: f.username.trim()}).select().single()));
@@ -152,8 +156,8 @@ async function loginView() {
 }
 
 async function enablePush() {
-  if (!('PushManager' in window)) throw new Error('On iPhone, first use Share > Add to Home Screen, then open the app from that icon.');
-  if (await Notification.requestPermission() !== 'granted') throw new Error('Notifications are blocked. Allow them in your settings.');
+  if (!('PushManager' in window)) throw new Error(t('needHomeScreen'));
+  if (await Notification.requestPermission() !== 'granted') throw new Error(t('blocked'));
   const {value} = await q(db.from('app_config').select('value').eq('key', 'vapid_public').single());
   await navigator.serviceWorker.register('sw.js');
   const reg = await navigator.serviceWorker.ready;
@@ -161,7 +165,7 @@ async function enablePush() {
   const sub = (await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key})).toJSON();
   await q(db.rpc('save_push', {p_user: me.id, p_endpoint: sub.endpoint, p_p256dh: sub.keys.p256dh,
     p_auth: sub.keys.auth, p_tz: Intl.DateTimeFormat().resolvedOptions().timeZone}));
-  alert('Notifications are on.');
+  alert(t('notifyOn'));
 }
 
 async function homeView() {
@@ -170,29 +174,29 @@ async function homeView() {
     q(db.from('challenges').select('*, members(users(username))').gte('end_date', today()).order('start_date'))]);
   const joined = new Set(rows.map(r => r.challenges.id));
   const open = current.filter(c => !joined.has(c.id));
-  app.innerHTML = `<nav><span>Hi, ${esc(me.username)}</span></nav>
-  <h1>Your active challenges</h1>
-  ${rows.map(({challenges: c}) => `<a class="item" href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.start_date} to ${c.end_date}</span></a>`).join('')
-    || '<p>No challenges yet. Create one below, or open a friend’s invite link.</p>'}
-  ${open.length ? `<h2>Open challenges</h2><div class="open">${open.map(c => `<a href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.members.map(m => esc(m.users.username)).join(', ') || 'No one yet'}</span></a>`).join('')}</div>` : ''}
-  <button class="alt" id="push">🔔 Turn on notifications</button>
-  <h2>New challenge</h2>
-  <div class="row"><button class="alt" id="t1">Run 1000 km</button><button class="alt" id="t2">Pushup ladder</button></div>
+  app.innerHTML = `<nav><span>${h('greeting', {name: me.username})}</span></nav>
+  <h1>${h('activeTitle')}</h1>
+  ${rows.map(({challenges: c}) => `<a class="item" href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${h('dateRange', {start: c.start_date, end: c.end_date})}</span></a>`).join('')
+    || `<p>${h('noChallenges')}</p>`}
+  ${open.length ? `<h2>${h('openTitle')}</h2><div class="open">${open.map(c => `<a href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.members.map(m => esc(m.users.username)).join(', ') || h('noOne')}</span></a>`).join('')}</div>` : ''}
+  <button class="alt" id="push">${h('notifyButton')}</button>
+  <h2>${h('newTitle')}</h2>
+  <div class="row"><button class="alt" id="t1">${h('presetRunButton')}</button><button class="alt" id="t2">${h('presetPushButton')}</button></div>
   <form id="new">
-    <label>Name<input name="title" required maxlength="60"></label>
-    <label>Kind<select name="type"><option value="total">Reach a total</option><option value="daily">Daily target that grows</option></select></label>
-    <div class="row"><div id="total"><label>Total goal<input name="goal" type="number" min="1" step="any" value="1000"></label></div>
-      <label>Unit<input name="unit" value="km" required></label></div>
-    <div id="daily" class="row" hidden><label>First day<input name="start_value" type="number" min="1" value="10"></label><label>Add per day<input name="step" type="number" min="0" value="1"></label></div>
-    <div class="row"><label>Starts<input name="start_date" type="date" value="2027-01-01" required></label><label>Ends<input name="end_date" type="date" value="2027-12-31" required></label></div>
-    <button>Create new challenge</button>
+    <label>${h('fieldName')}<input name="title" required maxlength="60"></label>
+    <label>${h('fieldKind')}<select name="type"><option value="total">${h('kindTotal')}</option><option value="daily">${h('kindDaily')}</option></select></label>
+    <div class="row"><div id="total"><label>${h('fieldGoal')}<input name="goal" type="number" min="1" step="any" value="1000"></label></div>
+      <label>${h('fieldUnit')}<input name="unit" value="km" required></label></div>
+    <div id="daily" class="row" hidden><label>${h('fieldFirstDay')}<input name="start_value" type="number" min="1" value="10"></label><label>${h('fieldStep')}<input name="step" type="number" min="0" value="1"></label></div>
+    <div class="row"><label>${h('fieldStarts')}<input name="start_date" type="date" value="2027-01-01" required></label><label>${h('fieldEnds')}<input name="end_date" type="date" value="2027-12-31" required></label></div>
+    <button>${h('createButton')}</button>
   </form>`;
   const form = document.getElementById('new'), el = form.elements;
   const toggle = () => ['total','daily'].forEach(t => document.getElementById(t).hidden = el.type.value !== t);
   el.type.onchange = toggle;
   const preset = (title, type, unit) => () => { el.title.value = title; el.type.value = type; el.unit.value = unit; toggle(); };
-  document.getElementById('t1').onclick = preset('Run 1000 km in 2027', 'total', 'km');
-  document.getElementById('t2').onclick = preset('Pushup ladder 2027', 'daily', 'pushups');
+  document.getElementById('t1').onclick = preset(t('presetRunName'), 'total', 'km');
+  document.getElementById('t2').onclick = preset(t('presetPushName'), 'daily', 'pushups');
   on('push', enablePush);
   on('new', async () => {
     const f = Object.fromEntries(new FormData(form));
@@ -206,9 +210,10 @@ async function homeView() {
 
 async function challengeView(id) {
   const [c, members, entries] = await Promise.all([
-    q(db.from('challenges').select('*').eq('id', id).single()),
+    q(db.from('challenges').select('*').eq('id', id).maybeSingle()),
     q(db.from('members').select('users(*)').eq('challenge_id', id)),
     allEntries(id)]);
+  if (!c) { app.innerHTML = `<p>${h('gone')}</p><p><a href="#">${h('allLink')}</a></p>`; return; }
   const joined = members.some(m => m.users.id === me.id);
   const daily = c.type === 'daily';
   const now = today(), last = now < c.end_date ? now : c.end_date;
@@ -223,7 +228,7 @@ async function challengeView(id) {
     if (!daily) {
       const diff = total - expected;
       return {u, score: total, pct: total / c.goal, label: `${num(total)} ${esc(c.unit)}`,
-        note: started ? `${num(Math.abs(diff))} ${diff >= 0 ? 'ahead of' : 'behind'} pace` : ''};
+        note: started ? t(diff >= 0 ? 'ahead' : 'behindPace', {n: num(Math.abs(diff))}) : ''};
     }
     const perDay = {};
     mine.forEach(e => perDay[e.day] = (perDay[e.day] || 0) + +e.amount);
@@ -235,8 +240,8 @@ async function challengeView(id) {
       if (done.includes(d)) streak++;
       else if (d !== now) break;
     }
-    return {u, score: done.length, pct: done.length / length, label: `${done.length} of ${length} days`,
-      note: `Streak ${streak}, ${num(total)} ${esc(c.unit)} in total`};
+    return {u, score: done.length, pct: done.length / length, label: h('daysDone', {done: done.length, total: length}),
+      note: t('streak', {streak, total: num(total), unit: c.unit})};
   }).sort((a, b) => b.score - a.score);
 
   const weekStart = iso(new Date(Date.now() - 6 * 864e5));
@@ -246,21 +251,21 @@ async function challengeView(id) {
   });
   const mineRow = board.find(r => r.u.id === me.id);
   const topWeek = Math.max(0, ...board.map(r => r.week));
-  const gapUnit = daily ? 'days' : esc(c.unit);
+  const gapUnit = daily ? t('days') : c.unit;
   let hero = '';
   if (mineRow && started) {
     const above = board.filter(r => r.score > mineRow.score).pop();
     const below = board.find(r => r !== mineRow && r.score <= mineRow.score);
     const tied = board.find(r => r !== mineRow && r.score === mineRow.score);
-    const push = above ? `${num(above.score - mineRow.score)} ${gapUnit} to catch ${esc(above.u.username)}.`
-      : tied ? `Level with ${esc(tied.u.username)}. One more log could break the tie.`
-      : below ? `You lead ${esc(below.u.username)} by ${num(mineRow.score - below.score)} ${gapUnit}. Don’t ease off.`
-      : 'Invite a friend to race.';
-    const chase = above && below ? ` ${esc(below.u.username)} is ${num(mineRow.score - below.score)} behind you.` : '';
-    const badge = [[1,'🏆 Finished'],[.75,'🥇 75% club'],[.5,'🥈 Halfway'],[.25,'🥉 25% down']].find(b => mineRow.pct >= b[0]);
-    hero = `<div class="hero"><strong>You’re #${mineRow.rank} of ${board.length}</strong>${push}${chase}${badge ? `<br>${badge[1]}` : ''}</div>`;
+    const push = above ? h('catchUp', {gap: num(above.score - mineRow.score), unit: gapUnit, name: above.u.username})
+      : tied ? h('tied', {name: tied.u.username})
+      : below ? h('leading', {name: below.u.username, gap: num(mineRow.score - below.score), unit: gapUnit})
+      : h('alone');
+    const chase = above && below ? ' ' + h('chaser', {name: below.u.username, gap: num(mineRow.score - below.score)}) : '';
+    const badge = [[1,t('badge100')],[.75,t('badge75')],[.5,t('badge50')],[.25,t('badge25')]].find(b => mineRow.pct >= b[0]);
+    hero = `<div class="hero"><strong>${h('yourRank', {rank: mineRow.rank, count: board.length})}</strong>${push}${chase}${badge ? `<br>${esc(badge[1])}` : ''}</div>`;
     const before = lastRank[id];
-    if (before && mineRow.rank < before) setTimeout(() => celebrate(`You climbed to #${mineRow.rank}!`));
+    if (before && mineRow.rank < before) setTimeout(() => celebrate(t('climbed', {rank: mineRow.rank})));
     lastRank[id] = mineRow.rank;
   }
   const name = Object.fromEntries(members.map(m => [m.users.id, m.users.username]));
@@ -269,34 +274,34 @@ async function challengeView(id) {
   const myEntries = entries.filter(e => e.user_id === me.id).sort((a, b) => b.day.localeCompare(a.day)).slice(0, 7);
   const todayDone = myEntries.filter(e => e.day === last).reduce((s, e) => s + +e.amount, 0);
 
-  app.innerHTML = `<nav><a href="#">All challenges</a><span>${esc(me.username)}</span></nav>
+  app.innerHTML = `<nav><a href="#">${h('allLink')}</a><span>${esc(me.username)}</span></nav>
   <h1>${esc(c.title)}</h1>
-  <p class="mute">${c.start_date} to ${c.end_date}. ${daily ? `Starts at ${num(c.start_value)}, adds ${num(c.step)} a day.` : `Goal: ${num(c.goal)} ${esc(c.unit)}. The white mark shows today’s pace.`}</p>
+  <p class="mute">${c.start_date} to ${c.end_date}. ${daily ? h('dailyIntro', {start: num(c.start_value), step: num(c.step)}) : h('totalIntro', {goal: num(c.goal), unit: c.unit})}</p>
   ${hero}
-  ${daily && started && now <= c.end_date ? `<h2>Today: ${num(todayDone)} of ${num(target(c, now))} ${esc(c.unit)}</h2>` : ''}
-  ${!joined ? '<button id="join">Join challenge</button>'
-    : !started ? `<p>Logging opens on ${c.start_date}.</p>`
+  ${daily && started && now <= c.end_date ? `<h2>${h('todayProgress', {done: num(todayDone), target: num(target(c, now)), unit: c.unit})}</h2>` : ''}
+  ${!joined ? `<button id="join">${h('joinButton')}</button>`
+    : !started ? `<p>${h('opensOn', {date: c.start_date})}</p>`
     : `<form id="log"><div class="row">
-        <input name="amount" type="number" inputmode="decimal" min="0.01" step="any" required placeholder="${esc(c.unit)}" aria-label="Amount">
-        <input name="day" type="date" min="${c.start_date}" max="${last}" value="${last}" required aria-label="Date"></div>
-        <button>Log it</button></form>
-        ${/^(km|mi|miles?)$/i.test(c.unit) ? `<label>Or take a screenshot from Strava and upload here<input id="shot" type="file" accept="image/*"></label><p class="mute" id="scan" role="status"></p>` : ''}`}
-  <h2>Leaderboard</h2>
+        <input name="amount" type="number" inputmode="decimal" min="0.01" step="any" required placeholder="${esc(c.unit)}" aria-label="${h('fieldAmount')}">
+        <input name="day" type="date" min="${c.start_date}" max="${last}" value="${last}" required aria-label="${h('fieldDate')}"></div>
+        <button>${h('logButton')}</button></form>
+        ${/^(km|mi|miles?)$/i.test(c.unit) ? `<label>${h('screenshotLabel')}<input id="shot" type="file" accept="image/*"></label><p class="mute" id="scan" role="status"></p>` : ''}`}
+  <h2>${h('boardTitle')}</h2>
   <div class="lanes">${board.map(r => `<div class="lane ${r.u.id === me.id ? 'you' : ''}"><b><span>${started && r.score ? ['🥇','🥈','🥉'][r.rank - 1] || r.rank : r.rank} ${esc(r.u.username)}${topWeek && r.week === topWeek ? ' 🔥' : ''}</span><span>${r.label}</span></b>
     <div class="bar"><i style="width:${Math.min(100, r.pct * 100)}%"></i>${!daily && started ? `<u style="left:${elapsed / length * 100}%"></u>` : ''}</div>
-    <small>${r.note}. Last 7 days: ${num(r.week)} ${esc(c.unit)}</small></div>`).join('')}</div>
-  ${topWeek ? '<p class="mute">🔥 marks the most logged in the last 7 days.</p>' : ''}
-  <button class="alt" id="invite">Copy invite link</button>
-  ${feed.length ? `<h2>Latest activity</h2>${feed.map(e => `<p>${esc(name[e.user_id] || 'Someone')} logged <b>${num(e.amount)} ${esc(c.unit)}</b> <span class="mute">${e.day}${e.place ? ` in ${esc(e.place)}` : ''}</span></p>`).join('')}` : ''}
-  ${myEntries.length ? `<h2>Your recent entries</h2>${myEntries.map(e => `<div class="row"><span>${e.day}: ${num(e.amount)} ${esc(c.unit)}</span><button class="alt" data-del="${e.id}">Delete</button></div>`).join('')}` : ''}`;
+    <small>${esc(r.note)}. ${h('lastWeek', {n: num(r.week), unit: c.unit})}</small></div>`).join('')}</div>
+  ${topWeek ? `<p class="mute">${h('fireNote')}</p>` : ''}
+  <button class="alt" id="invite">${h('inviteButton')}</button>
+  ${feed.length ? `<h2>${h('activityTitle')}</h2>${feed.map(e => `<p>${h('activityLine', {name: name[e.user_id] || t('someone')})} <b>${num(e.amount)} ${esc(c.unit)}</b> <span class="mute">${e.day}${e.place ? ' ' + h('activityPlace', {place: e.place}) : ''}</span></p>`).join('')}` : ''}
+  ${myEntries.length ? `<h2>${h('recentTitle')}</h2>${myEntries.map(e => `<div class="row"><span>${e.day}: ${num(e.amount)} ${esc(c.unit)}</span><button class="alt" data-del="${e.id}">${h('deleteButton')}</button></div>`).join('')}` : ''}`;
 
   on('join', async () => { await q(db.from('members').insert({challenge_id: id, user_id: me.id})); await route(); });
   on('log', async f => {
     if (entries.some(e => e.user_id === me.id && e.day === f.day && +e.amount === +f.amount)
-      && !confirm('You already logged this amount on that day. Log it again?')) return;
+      && !confirm(t('duplicate'))) return;
     const place = await getCity();
     await q(db.from('entries').insert({...f, place, challenge_id: id, user_id: me.id}));
-    celebrate(`Logged ${num(f.amount)} ${c.unit}. Nice work!`);
+    celebrate(t('logged', {amount: num(f.amount), unit: c.unit}));
     await route();
   });
   const shot = document.getElementById('shot');
@@ -305,7 +310,7 @@ async function challengeView(id) {
     if (!file) return;
     const form = document.getElementById('log').elements;
     form.amount.value = '';
-    msg.textContent = 'Reading screenshot…';
+    msg.textContent = t('reading');
     try {
       await loadOcr();
       const worker = await Tesseract.createWorker('eng');
@@ -313,22 +318,22 @@ async function challengeView(id) {
       try { text = (await worker.recognize(file)).data.text; }
       finally { await worker.terminate(); }
       const run = parseRun(text);
-      if (!run.distance) { msg.textContent = 'No distance found. Type it in above.'; return; }
+      if (!run.distance) { msg.textContent = t('noDistance'); return; }
       const wantKm = c.unit.toLowerCase() === 'km';
       const factor = run.unit === 'mi' && wantKm ? 1.609344 : run.unit === 'km' && !wantKm ? 1 / 1.609344 : 1;
       form.amount.value = +(run.distance * factor).toFixed(2);
       const inRange = run.date && run.date >= c.start_date && run.date <= last;
       if (inRange) form.day.value = run.date;
-      msg.textContent = `Found ${form.amount.value} ${c.unit}${inRange ? ' on ' + run.date : run.date ? `, but ${run.date} is outside this challenge. Check the date` : ', no date. Check the date'}. Then tap Log it.`;
-    } catch (e) { msg.textContent = 'Couldn’t read that image. Type the distance above.'; }
+      msg.textContent = t(inRange ? 'found' : run.date ? 'foundOutside' : 'foundNoDate', {amount: form.amount.value, unit: c.unit, date: run.date});
+    } catch (e) { msg.textContent = t('unreadable'); }
   };
   on('invite', async () => {
     try { navigator.share ? await navigator.share({title: c.title, url: location.href})
-      : (await navigator.clipboard.writeText(location.href), alert('Link copied')); }
-    catch (e) { if (e.name !== 'AbortError') prompt('Copy this link', location.href); }
+      : (await navigator.clipboard.writeText(location.href), alert(t('linkCopied'))); }
+    catch (e) { if (e.name !== 'AbortError') prompt(t('copyLink'), location.href); }
   });
   app.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-    if (!confirm('Delete this entry?')) return;
+    if (!confirm(t('confirmDelete'))) return;
     try { await q(db.from('entries').delete().eq('id', b.dataset.del)); await route(); }
     catch (e) { alert(e.message); }
   });
@@ -342,11 +347,11 @@ async function route() {
     const id = location.hash.match(/^#c\/(.+)/)?.[1];
     await (id ? challengeView(id) : homeView());
   } catch (err) {
-    app.innerHTML = `<p class="err">Couldn’t load: ${esc(err.message)}</p><p><a href="#" onclick="localStorage.removeItem('me');location.reload()">Start over</a></p>`;
+    app.innerHTML = `<p class="err">${h('loadFailed', {error: err.message})}</p><p><a href="#" onclick="localStorage.removeItem('me');location.reload()">${h('startOver')}</a></p>`;
   }
 }
 if (!window.CONFIG.url || !window.CONFIG.key) {
-  app.textContent = 'Add your Supabase URL and anon key to config.js, then reload.';
+  app.textContent = t('missingConfig');
 } else {
   db = supabase.createClient(window.CONFIG.url, window.CONFIG.key);
   addEventListener('hashchange', route);

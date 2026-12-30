@@ -22,6 +22,7 @@ button{background:var(--track);border:0;color:#fff;font-weight:600;cursor:pointe
 button.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
 :focus-visible{outline:3px solid var(--finish)}
 label{display:block;font-size:.9rem;color:var(--mute);margin-top:8px}
+[hidden]{display:none!important}
 .row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
 .item{display:block;background:var(--card);border-left:6px solid var(--track);padding:12px;margin:8px 0;text-decoration:none}
 .mute{color:var(--mute);font-size:.9rem}
@@ -174,14 +175,14 @@ async function homeView() {
   ${rows.map(({challenges: c}) => `<a class="item" href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.start_date} to ${c.end_date}</span></a>`).join('')
     || '<p>No challenges yet. Create one below, or open a friend’s invite link.</p>'}
   ${open.length ? `<h2>Open challenges</h2><div class="open">${open.map(c => `<a href="#c/${c.id}"><h3>${esc(c.title)}</h3><span class="mute">${c.members.map(m => esc(m.users.username)).join(', ') || 'No one yet'}</span></a>`).join('')}</div>` : ''}
-  <button class="alt" id="push">🔔 Turn on notifications</button>
+  <button class="alt" id="push">Turn on notifications</button>
   <h2>New challenge</h2>
   <div class="row"><button class="alt" id="t1">Run 1000 km</button><button class="alt" id="t2">Pushup ladder</button></div>
   <form id="new">
     <label>Name<input name="title" required maxlength="60"></label>
     <label>Kind<select name="type"><option value="total">Reach a total</option><option value="daily">Daily target that grows</option></select></label>
-    <label>Unit<input name="unit" value="km" required></label>
-    <div id="total"><label>Total goal<input name="goal" type="number" min="1" step="any" value="1000"></label></div>
+    <div class="row"><div id="total"><label>Total goal<input name="goal" type="number" min="1" step="any" value="1000"></label></div>
+      <label>Unit<input name="unit" value="km" required></label></div>
     <div id="daily" class="row" hidden><label>First day<input name="start_value" type="number" min="1" value="10"></label><label>Add per day<input name="step" type="number" min="0" value="1"></label></div>
     <div class="row"><label>Starts<input name="start_date" type="date" value="2027-01-01" required></label><label>Ends<input name="end_date" type="date" value="2027-12-31" required></label></div>
     <button>Create new challenge</button>
